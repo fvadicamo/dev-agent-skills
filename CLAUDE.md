@@ -32,7 +32,7 @@ plugins/
       hooks.json            # Hook registration
       guard-destructive.sh  # Hook script, run via ${CLAUDE_PLUGIN_ROOT}
     tests/                  # regression suite - three plugins have one
-      run.sh                #   guardrails: cases/*.txt table; the other two: inline
+      run.sh                #   guardrails: cases/*.txt table + git-state.sh fixtures; the other two: inline
       cases/*.txt           #   (guardrails only)
 ```
 
@@ -110,6 +110,10 @@ bash plugins/guardrails/tests/run.sh        # guard-destructive.sh
 bash plugins/privacy-guard/tests/run.sh     # check_privacy.sh, check-sync.sh
 bash plugins/decision-records/tests/run.sh  # check-decisions.sh
 ```
+
+`plugins/guardrails/tests/mutations.sh` is the mutation bench of the git
+working-tree rule; it is not in the pre-commit (about half a minute), run it
+when you touch that rule.
 
 All exit non-zero on failure (usable in pre-commit / CI) and run on macOS and
 Linux. When you change behaviour, add cases that pin the new behaviour **and its

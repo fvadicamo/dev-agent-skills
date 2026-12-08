@@ -5,6 +5,75 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] - 2026-12-08
+
+### Changed
+
+#### guardrails plugin, **1.7.6 -> 1.8.0**
+
+- **The git working-tree rule decides on repo state, not on the command text alone.**
+  Until now every `git checkout -- <file>` and every `git restore` asked for confirmation.
+  In a long session with several agents running mutation tests (sed a line, run the tests,
+  restore the file with `git checkout --`), that fired six times without protecting any
+  uncommitted work. In an unattended session each confirmation stops the session until
+  someone arrives, and it pushed agents to restore files with `cp` instead, just to avoid
+  the prompt. Now `checkout -- <paths>` and `restore [-S|-W|-s <src>] <paths>` run silently
+  when `git diff` and `git diff --cached` are both clean on those literal paths, in the
+  directory the command will really run in (an unconditional leading `cd` is followed,
+  logically and physically). Any git verb runs silently when the repo git acts on, its top
+  level, is a temp-dir copy or a Claude Code agent worktree under `*/.claude/worktrees/<name>/`.
+  `reset --hard`/`--keep` and `clean -f` anywhere else still always ask.
+- **`$GUARD_ALLOWED_EXTRA` does not exempt git.** It says where `rm` may delete; a node's
+  scratch area can hold long-lived clones with real uncommitted work, and an exemption there
+  would have made `git reset --hard` silent in all of them.
+- **Where the state cannot be established, the rule falls back to asking**, and each
+  fallback has a case and a mutation that kills it: command or process substitution,
+  backticks, an unterminated quote; a destructive git run by another program (`ssh`,
+  `bash -c`, `env`, `xargs`, a heredoc fed to `bash`); a `cd` that is conditional
+  (`false && cd x;`, `cd x || git ...`), inside a subshell, a compound or a pipe, to a
+  missing directory, through a symlink where logical and physical `cd` disagree, under
+  `CDPATH`, or done by `eval`, `source`, `repeat`, `builtin cd`, `noglob`/`nocorrect` or
+  zsh `AUTO_CD`, in an `if`/`while` condition too; any word naming `GIT_*` or `CDPATH`
+  (`export GIT_DIR`, `read GIT_DIR`); a non-literal path; a path flagged
+  `assume-unchanged`/`skip-worktree` or under a clean filter. The last two are not
+  theoretical: measured, `git diff --quiet` exits 0 on such a file carrying an edit, and
+  `git checkout --` then overwrites the edit.
+- **Any other git command on the line that is not read-only makes it ask.** `git stash pop
+  && git checkout -- f` is clean when the hook runs and still loses the stash, measured.
+- **Known limits, by construction.** The state is read before the command runs: a non-git
+  program earlier on the same line that moves pre-existing content into those paths (an
+  `mv` of an untracked file), or another session editing the same file while the command
+  runs, is not seen; a confirmation given at hook time has the same blind spot. A shell
+  function or alias (zoxide's `z`) can change directory without the hook seeing it: after
+  a command that is neither a known builtin nor an executable on `PATH` the disposable
+  exemption is withdrawn, but the state check still runs in the directory the hook
+  believes, so restoring a path that is clean there and dirty where the function landed
+  would pass. A case pins this residual. The cost of that withdrawal: in a temp copy
+  where the file is already dirty, a tool the hook cannot find on its `PATH` (a bare
+  `pytest` from a virtualenv) placed before the restore makes it ask; `uv run pytest`
+  does not. `source .venv/bin/activate` alone is followed as no directory change, but it withdraws
+  the disposable exemption, since the hook has not read the script.
+- The confirmation now says why the state check did not clear the command (for example
+  which paths carry uncommitted changes).
+
+### Added
+
+#### guardrails plugin
+
+- **Three rounds of independent adversarial review** found eighteen silent-loss forms in
+  the drafts of this rule (among them a plain dir named like an agent worktree, a symlink
+  followed by `cd ..`, a clean filter, a quoted subcommand balancing a hidden one, a `cd` in
+  an `if` condition); each now has a case and a mutation.
+- **`tests/git-state.sh`**: cases on real git repos built per case (clean, dirty,
+  staged-only, assume-unchanged, clean filter, symlinks, agent worktree with detached HEAD,
+  temp copy), run by `tests/run.sh`. Against the previous hook it goes red on exactly the
+  cases that must now be silent.
+- **`tests/mutations.sh`**: removes one guard at a time from a copy of the hook and asserts
+  that exactly the cases written for it go red. Not in the pre-commit (about half a
+  minute). Verified on bash 3.2 (the stock macOS shell) and 5.2: the first bash 3.2 run
+  found a syntax error that would have made the hook exit 2, blocking every Bash command,
+  and an array slice that bash 3.2 joins with spaces.
+
 ## [1.16.0] - 2026-09-11
 
 ### Added

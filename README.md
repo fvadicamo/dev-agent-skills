@@ -169,6 +169,7 @@ Safety guardrails for running Claude Code with reduced supervision (for example 
 | Temp-file cleanup triggers the same prompt | `rm` whose operands all sit strictly under a temp dir (`/tmp`, `/private/tmp`, `/var/tmp`, `/var/folders`) is exempted |
 | Destructive commands hidden in `ssh '...'` slip through | Catches commands wrapped in `ssh '...'` / `sh -c "..."` |
 | `git reset --hard`, `dd`, `mkfs`, `shred` run unguarded | Prompts for confirmation before each |
+| Every `git checkout --` / `git restore` prompts, even restoring a file the same command just mutated | Decided on repo state: silent when `git diff` and `git diff --cached` are clean on the literal paths in the directory the command really runs in, or when the repo git acts on is a disposable tree (a temp-dir copy, or an agent worktree under `.claude/worktrees/`). `reset --hard` / `clean -f` outside a disposable tree, and anything the hook cannot establish, still prompt |
 
 The hook is harness-only - it adds no token cost to the model context.
 

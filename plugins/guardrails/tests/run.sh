@@ -52,6 +52,17 @@ for data in "${files[@]}"; do
   printf '%-32s PASS=%-3d FAIL=%d%s\n' "$(basename "$data")" "$p" "$f" "$fails"
   tp=$((tp+p)); tf=$((tf+f))
 done
+# The git working-tree rule decides on real repo state, so its cases build
+# fixtures instead of living in a cases/*.txt table. Run with the full suite.
+if [[ $# -eq 0 ]]; then
+  gout=$(GUARD_HOOK="$HOOK" bash "$here/git-state.sh" 2>&1); grc=$?
+  printf '%s\n' "$gout"
+  if [[ $grc -eq 2 ]]; then echo "git-state.sh could not run (environment)" >&2; exit 2; fi
+  gp=$(printf '%s\n' "$gout" | sed -n 's/^git-state.sh.*PASS=\([0-9]*\).*/\1/p')
+  gf=$(printf '%s\n' "$gout" | sed -n 's/^git-state.sh.*FAIL=\([0-9]*\).*/\1/p')
+  [[ -n "$gp" && -n "$gf" ]] || { echo "git-state.sh printed no summary" >&2; gp=0; gf=1; }
+  tp=$((tp+gp)); tf=$((tf+gf))
+fi
 echo "--------------------------------------------------------------"
 echo "TOTAL  PASS=$tp  FAIL=$tf"
 [[ $tf -eq 0 ]]

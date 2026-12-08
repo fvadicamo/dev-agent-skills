@@ -374,10 +374,366 @@ scoped_check() {
 echo "$scan" | grep -qE "${pre}rm([[:space:]]|\$)"    && scoped_check rm
 echo "$scan" | grep -qE "${pre}rmdir([[:space:]]|\$)" && scoped_check rmdir
 
+# --- git commands that discard working-tree changes: decided on repo STATE ---
+#
+# The text alone cannot say whether `git checkout -- f` loses anything: it does
+# only when f carries uncommitted changes at that moment. So the rule asks git.
+# A destructive git command runs SILENTLY only when every occurrence on the line
+# is provably harmless:
+#   - it runs in a DISPOSABLE tree: the repo git will act on (its top level) is
+#     under a temp dir or is a Claude Code agent worktree under
+#     */.claude/worktrees/<name>/, and no earlier command on the line could have
+#     moved the shell unseen; any verb; or
+#   - it is `checkout -- <paths>` / `restore [-S|-W|-s <src>] <paths>` with
+#     literal paths, and `git diff` + `git diff --cached` are both clean on those
+#     paths in the directory the command will actually run in.
+# reset --hard/--keep and clean -f outside a disposable tree ALWAYS ask.
+# $GUARD_ALLOWED_EXTRA does not make a tree disposable: it says where rm may
+# delete, and a scratch area can hold long-lived clones with real work.
+# Anything the hook cannot establish falls back to the confirmation: command or
+# process substitution, backticks, an unterminated quote; a destructive git run
+# by another program (ssh, bash -c, env, xargs, a heredoc fed to bash); a `cd`
+# it cannot follow (variable or missing target, conditional position, subshell,
+# compound or pipe, a symlink where logical and physical cd disagree, CDPATH,
+# eval/source/repeat, `builtin cd`, noglob/nocorrect cd, zsh AUTO_CD, also in
+# an if/while/until condition); any word naming GIT_* or CDPATH; an
+# env assignment before git; a non-literal path; a path flagged
+# assume-unchanged/skip-worktree or under a clean filter (git diff reports those
+# clean while checkout still overwrites them); and ANY other git command on the
+# line that is not read-only (`git stash pop && git checkout -- f` is clean at
+# hook time and still loses the stash).
+# Limits, by construction: the state is read BEFORE the command runs, so a
+# non-git program earlier on the line that moves pre-existing content into those
+# paths (mv of an untracked file), or another session editing them meanwhile, is
+# not seen; a manual confirmation at hook time has the same blind spot. And a
+# shell function or alias (zoxide's `z`) can change directory unseen: after an
+# unknown command the disposable exemption is withdrawn, but the state check
+# still runs in the directory the hook believes, so a restore of a path that is
+# clean there and dirty where the function landed would pass.
+
+DYN=$'\002'   # sentinel for a word whose value is only known at run time
+US=$'\037'
+
+# Split a command into simple commands, quote-aware. One output line per
+# simple command: "<separator before it>\037word\037word...". Quotes are
+# removed; a word whose value depends on expansion (unquoted/double-quoted $,
+# backslash, glob, brace, leading ~) is replaced by DYN. Redirections and their
+# targets are dropped. A lone `{`/`}` counts as a separator. Emits SUBSHELL when
+# `(` or `)` appears and UNSAFE for $( ... ), backticks, <( >( or an
+# unterminated quote.
+lex_commands() {
+  awk '
+  BEGIN{ SQ=sprintf("%c",39); DQ=sprintf("%c",34); US=sprintf("%c",31); DYN=sprintf("%c",2) }
+  { buf=buf $0 "\n" }
+  function emit(s){ if(nw>0) print cur; cur=s; nw=0 }
+  function endword(){
+    if(!inword) return
+    if(redir) redir=0
+    else if(!quoted && (word=="{"||word=="}")) emit(word)
+    else { cur=cur US (dyn ? DYN : word); nw++ }
+    word=""; inword=0; dyn=0; quoted=0
+  }
+  END{
+    n=length(buf); cur="START"; nw=0; word=""; inword=0; dyn=0; quoted=0; redir=0; st=0
+    i=1
+    while(i<=n){
+      c=substr(buf,i,1); c2=substr(buf,i,2)
+      if(st==1){ if(c==SQ) st=0; else { if(c=="\n") dyn=1; word=word c } i++; continue }
+      if(st==2){
+        if(c==DQ){ st=0; i++; continue }
+        if(c2=="$(" || c=="`") unsafe=1
+        if(c=="$"||c=="\\"||c=="\n"||c=="`") dyn=1
+        word=word c; i++; continue
+      }
+      if(c==SQ){ st=1; inword=1; quoted=1; i++; continue }
+      if(c==DQ){ st=2; inword=1; quoted=1; i++; continue }
+      if(c=="\\"){
+        if(substr(buf,i+1,1)=="\n"){ i+=2; continue }
+        dyn=1; inword=1; word=word substr(buf,i+1,1); i+=2; continue
+      }
+      if(c=="#" && !inword){ while(i<=n && substr(buf,i,1)!="\n") i++; continue }
+      if(c==" "||c=="\t"){ endword(); i++; continue }
+      if(c=="<"||c==">"||c2=="&>"){
+        if(c2=="<("||c2==">(") unsafe=1
+        if(inword && !quoted && !dyn && word ~ /^[0-9]+$/){ word=""; inword=0 } else endword()
+        while(i<=n && index("<>&|",substr(buf,i,1))>0) i++
+        redir=1; continue
+      }
+      if(c==";"||c=="&"||c=="|"||c=="\n"||c=="("||c==")"){
+        endword()
+        if(c2=="&&"||c2=="||"||c2==";;"||c2=="|&"){ s=c2; i+=2 } else { s=c; i++ }
+        if(s=="(" || s==")") sub_seen=1
+        if(s=="\n") s="NL"
+        emit(s); continue
+      }
+      if(c=="`") unsafe=1
+      if(c=="$"){ dyn=1; if(c2=="$(") unsafe=1 }
+      if(c=="*"||c=="?"||c=="["||c=="{"||c=="}") dyn=1
+      if(c=="~" && !inword) dyn=1
+      word=word c; inword=1; i++
+    }
+    endword(); emit("")
+    if(st!=0) unsafe=1
+    if(sub_seen) print "SUBSHELL"
+    if(unsafe) print "UNSAFE"
+  }'
+}
+
+# A tree whose uncommitted state is throwaway by construction: under a temp dir,
+# or a Claude Code agent worktree. Decided on the repo git will act on (its top
+# level), not on the directory: a plain dir named .claude/worktrees/x inside a
+# clone resolves to the clone, and a clone reached through a temp-dir symlink
+# resolves to where it really is. $GUARD_ALLOWED_EXTRA is deliberately NOT a
+# root here: it says where `rm` may delete, and a node's scratch area can hold
+# long-lived clones with real uncommitted work.
+is_disposable_dir() {
+  local top
+  top=$(GIT_OPTIONAL_LOCKS=0 git -C "$1" rev-parse --show-toplevel 2>/dev/null) || top=$1
+  top=$(cd "$top" 2>/dev/null && pwd -P) || return 1
+  case "$top/" in
+    /tmp/?*|/private/tmp/?*|/var/tmp/?*|/var/folders/?*|/private/var/folders/?*) return 0 ;;
+    */.claude/worktrees/?*/) return 0 ;;
+  esac
+  return 1
+}
+
+# True when none of the given pathspecs carries a change that checkout/restore
+# would discard, in the repo at $1.
+paths_clean() {
+  local dir=$1 p names; shift
+  [[ $# -gt 0 ]] || { GIT_WT_WHY="no explicit path to restore"; return 1; }
+  for p in "$@"; do
+    [[ -z "$p" || "$p" == *"$DYN"* ]] && { GIT_WT_WHY="a path is not a literal (variable, glob, escape)"; return 1; }
+  done
+  [[ $(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-parse --is-inside-work-tree 2>/dev/null) == true ]] || \
+    { GIT_WT_WHY="$dir is not inside a git working tree"; return 1; }
+  GIT_OPTIONAL_LOCKS=0 git -C "$dir" ls-files -v -- "$@" 2>/dev/null | grep -q '^[a-zS]' && \
+    { GIT_WT_WHY="a path is flagged assume-unchanged/skip-worktree, so git diff cannot see its changes"; return 1; }
+  # A clean filter (nbstripout, git-lfs, a custom filter=) rewrites content
+  # before git compares it: git diff can say clean while checkout overwrites.
+  GIT_OPTIONAL_LOCKS=0 git -C "$dir" ls-files -z -- "$@" 2>/dev/null \
+    | GIT_OPTIONAL_LOCKS=0 git -C "$dir" check-attr -z --stdin filter 2>/dev/null \
+    | tr '\0' '\n' | awk 'NR%3==0 && $0!="unspecified"{f=1} END{exit !f}' && \
+    { GIT_WT_WHY="a path goes through a clean filter, so git diff may not show its changes"; return 1; }
+  if ! GIT_OPTIONAL_LOCKS=0 git -C "$dir" diff --quiet --no-ext-diff --no-textconv -- "$@" 2>/dev/null; then
+    names=$(GIT_OPTIONAL_LOCKS=0 git -C "$dir" diff --name-only --no-ext-diff -- "$@" 2>/dev/null | head -5 | tr '\n' ' ')
+    GIT_WT_WHY="uncommitted changes in: ${names:-(git diff failed)}"; return 1
+  fi
+  if ! GIT_OPTIONAL_LOCKS=0 git -C "$dir" diff --cached --quiet --no-ext-diff --no-textconv -- "$@" 2>/dev/null; then
+    names=$(GIT_OPTIONAL_LOCKS=0 git -C "$dir" diff --cached --name-only --no-ext-diff -- "$@" 2>/dev/null | head -5 | tr '\n' ' ')
+    GIT_WT_WHY="staged changes in: ${names:-(git diff --cached failed)}"; return 1
+  fi
+  return 0
+}
+
+# Lexical normalization of an absolute path: what a logical `cd` computes.
+# (No array slice and no local IFS: bash 3.2 joins a slice with spaces when IFS
+# is not the default, which turned /a/b/.. into "/a b".)
+lexnorm() {
+  local part parts out=() n
+  IFS=/ read -ra parts <<< "$1"
+  for part in "${parts[@]}"; do
+    case "$part" in
+      ''|.) ;;
+      ..) n=${#out[@]}; [[ $n -gt 0 ]] && unset "out[$((n-1))]" ;;
+      *) out+=("$part") ;;
+    esac
+  done
+  printf '/%s' "${out[@]}"
+}
+
+# 0 = every destructive git command on the line is provably harmless.
+# The directory is tracked twice: KNOWN (we can say where git runs) and SURE (no
+# command before it could have moved the shell in a way we cannot see, such as
+# a shell function or alias). The disposable-tree exemption needs both; the
+# state check needs KNOWN only, see the header for the residual.
+git_wt_ok() {
+  local line sep dirL dirP known=0 sure=1 a t L A B kind rec raw_count s
+  local cd_seen=0 sub_seen=0 compound=0 cond_cd=0 prev_cd=0 other_git=0 d_lex=0 assign
+  local f w args paths recs=()
+  GIT_WT_WHY=""
+  # Where the command starts: the session cwd the hook was given, or unknown.
+  if [[ -n "$cwd" && -d "$cwd" ]]; then dirL=$(lexnorm "$cwd"); dirP=$(pwd -P); known=1; fi
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    case "$line" in
+      UNSAFE) GIT_WT_WHY="the command uses command/process substitution or an unterminated quote"; return 1 ;;
+      SUBSHELL) sub_seen=1; continue ;;
+    esac
+    IFS=$US read -ra f <<< "$line"
+    sep=${f[0]}; w=("${f[@]:1}")
+    # A cd is followed only when it is UNCONDITIONAL and in the current shell:
+    # nothing but `;`, newline or `&&` after it (`cd x || git ...`, `cd x | ...`,
+    # `cd x & ...` all leave git in the old directory)...
+    if [[ $prev_cd == 1 ]]; then
+      case "$sep" in ';'|NL|'&&') ;; *) cond_cd=1 ;; esac
+    fi
+    prev_cd=0
+    case "$sep" in '{'|'}') compound=1 ;; esac
+    while [[ ${#w[@]} -gt 0 ]]; do
+      case "${w[0]}" in
+        do|then|else|elif|'!'|time) w=("${w[@]:1}") ;;
+        # The condition of if/while/until is a command: keep parsing it (a cd
+        # or a shell function there moves the shell like anywhere else).
+        if|while|until) compound=1; w=("${w[@]:1}") ;;
+        case|for|select|function) compound=1; break ;;
+        # zsh precommand modifiers: they run the next word, functions included.
+        noglob|nocorrect) w=("${w[@]:1}") ;;
+        *) break ;;
+      esac
+    done
+    # Variables that redirect git or cd, set anywhere (inline, bare, export):
+    # from here on the repo or the directory is not the one the hook sees.
+    # (zsh mirrors CDPATH in the array cdpath.) Any word naming one, not only NAME=value: `read GIT_DIR`, `export GIT_DIR`,
+    # `for GIT_DIR in`, `printf -v GIT_DIR` set it too.
+    for a in "${w[@]}"; do
+      case "$a" in GIT_[A-Za-z_]*|CDPATH*|cdpath*) known=0 ;; esac
+    done
+    assign=0
+    while [[ ${#w[@]} -gt 0 && "${w[0]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do w=("${w[@]:1}"); assign=1; done
+    [[ ${#w[@]} -eq 0 ]] && continue
+    # Directory changes this parser does not follow: eval/source/repeat,
+    # `builtin cd`, `command cd`, zsh `chdir`, a bare directory name run as a
+    # command (zsh AUTO_CD).
+    case "${w[0]}" in
+      source|.)
+        # A virtualenv activation script only sets variables and PATH, so the
+        # directory is still followed; but it is code the hook has not read, so
+        # it is not SURE enough for the disposable exemption.
+        case "${w[1]-}" in */bin/activate|bin/activate) [[ ${#w[@]} -eq 2 ]] && { sure=0; continue; } ;; esac
+        cd_seen=1; known=0; continue ;;
+      eval|repeat) cd_seen=1; known=0; continue ;;
+      builtin|command|exec)
+        case "${w[1]-}" in cd|pushd|popd|chdir) cd_seen=1; known=0; continue ;; esac ;;
+      chdir) cd_seen=1; known=0; continue ;;
+      git|cd|pushd|popd) ;;
+      *)
+        if [[ "${w[0]}" != *"$DYN"* ]] && { [[ "${w[0]}" == /* && -d "${w[0]}" ]] || [[ $known == 1 && -d "$dirP/${w[0]}" ]]; }; then
+          cd_seen=1; known=0; continue
+        fi
+        # Not a builtin we know and not an executable on PATH: it may be a shell
+        # function or alias, and those can change directory (zoxide's `z`).
+        case "${w[0]}" in
+          */*|true|false|:|echo|printf|test|'['|'[['|']]'|sleep|wait|export|unset|set) ;;
+          # quoted: bash 3.2 rejects a bare reserved word like esac as a pattern
+          'if'|'then'|'else'|'elif'|'fi'|'do'|'done'|'case'|'esac'|'for'|'while'|'until'|'select'|'function'|'{'|'}'|'!') ;;
+          *) type -P "${w[0]}" >/dev/null 2>&1 || sure=0 ;;
+        esac ;;
+    esac
+    case "${w[0]}" in
+      cd|pushd|popd)
+        cd_seen=1; prev_cd=1
+        # ...and nothing but the start of the line, `;` or newline before it
+        # (`false && cd x; git ...` runs git without the cd).
+        case "$sep" in START|';'|NL) ;; *) cond_cd=1 ;; esac
+        [[ "${w[0]}" == cd ]] || { known=0; continue; }
+        args=()
+        for a in "${w[@]:1}"; do case "$a" in -P|-L|-e|-@) ;; *) args+=("$a") ;; esac; done
+        t=${args[0]-}
+        if [[ ${#args[@]} -ne 1 || -z "$t" || "$t" == - || "$t" == *"$DYN"* ]]; then known=0; continue; fi
+        if [[ "$t" != /* ]]; then
+          # Relative: needs a known start, and no CDPATH that could redirect it.
+          [[ $known == 1 && -z "${CDPATH:-}" ]] || { known=0; continue; }
+          L=$(lexnorm "$dirL/$t")
+        else
+          L=$(lexnorm "$t")
+        fi
+        # Follow it both ways, logical (bash/zsh default: `..` is lexical) and
+        # physical (cd -P, zsh CHASE_LINKS): through a symlink plus `..` they
+        # land in different places, and then the directory is unknown. Both
+        # also require the target to exist NOW (a failed cd followed by `;`
+        # runs the rest in the previous directory).
+        A=$(cd "$L" 2>/dev/null && pwd -P)
+        if [[ "$t" == /* ]]; then B=$(CDPATH= cd -P "$t" 2>/dev/null && pwd -P)
+        else B=$(cd "$dirP" 2>/dev/null && CDPATH= cd -P "$t" 2>/dev/null && pwd -P); fi
+        if [[ -n "$A" && "$A" == "$B" ]]; then dirL=$L; dirP=$A; known=1; else known=0; fi
+        ;;
+      git)
+        kind=""
+        case "${w[1]-}" in
+          reset)    [[ "${w[2]-}" == --hard* || "${w[2]-}" == --keep* ]] && kind=reset ;;
+          clean)    [[ "${w[2]-}" =~ ^-[a-zA-Z]*[fdx] ]] && kind=clean ;;
+          checkout) [[ "${w[2]-}" == -- ]] && kind=checkout ;;
+          restore)  kind=restore ;;
+        esac
+        if [[ -n "$kind" ]]; then
+          d_lex=$((d_lex + 1))
+          [[ $assign == 1 ]] && kind=envprefixed
+          rec="$kind$US$known$US$sure$US$dirP"
+          for a in "${w[@]:2}"; do rec+="$US$a"; done
+          recs+=("$rec")
+        else
+          s=1; [[ "${w[1]-}" == --no-pager || "${w[1]-}" == -P ]] && s=2
+          case "${w[s]-}" in
+            status|diff|log|show|rev-parse|ls-files|blame|grep) ;;
+            stash)  case "${w[s+1]-}" in list|show) ;; *) other_git=1 ;; esac ;;
+            branch) case "${w[s+1]-}" in --show-current|--list|'') ;; *) other_git=1 ;; esac ;;
+            *) other_git=1 ;;
+          esac
+        fi
+        ;;
+    esac
+  done <<< "$(printf '%s' "$cmd_raw" | strip_heredocs | lex_commands)"
+
+  # Every destructive occurrence in the RAW text must be one this parser
+  # analysed in command position. The raw text includes what the parser does
+  # not run as a command: heredoc bodies fed to an interpreter, arguments of
+  # ssh / bash -c / env / xargs, comments (a mention there just asks).
+  # Quotes and backslash-newline are removed first (removed, as the shell does,
+  # not turned into a space: `chec\<NL>kout` is `checkout`): the parser counts
+  # `git "checkout" --` and a continued `git checkout \<NL> --`, and the raw count
+  # must see at least as many, or one such form would balance a hidden one.
+  local raw=${cmd_raw//$'\\\n'/}
+  raw=${raw//\"/}; raw=${raw//\'/}
+  raw_count=$(printf '%s\n' "$raw" | grep -oE "$GIT_WT_RE" | wc -l | tr -d ' ')
+  if [[ $raw_count -gt $d_lex ]]; then
+    GIT_WT_WHY="a destructive git command is run through another program (ssh, sh -c, a heredoc, xargs, env...)"; return 1
+  fi
+  # A cd inside a subshell, a compound (if/for/while/case/{ }) or a conditional
+  # position may or may not move the git command: the directory is unknown.
+  local cd_lost=0
+  [[ $cd_seen == 1 && ( $sub_seen == 1 || $compound == 1 || $cond_cd == 1 ) ]] && cd_lost=1
+
+  for rec in "${recs[@]}"; do
+    IFS=$US read -ra f <<< "$rec"
+    kind=${f[0]}; known=${f[1]}; sure=${f[2]}; dirP=${f[3]}; args=("${f[@]:4}")
+    [[ $cd_lost == 1 ]] && known=0
+    [[ $known == 1 ]] || { GIT_WT_WHY="cannot tell which directory the git command runs in"; return 1; }
+    if [[ $sure == 1 ]] && is_disposable_dir "$dirP"; then continue; fi
+    case "$kind" in
+      reset|clean)  GIT_WT_WHY="git $kind outside a disposable tree always asks"; return 1 ;;
+      envprefixed)  GIT_WT_WHY="an environment assignment precedes git"; return 1 ;;
+    esac
+    [[ $other_git == 1 ]] && \
+      { GIT_WT_WHY="another git command on the line can change the working tree before this one runs"; return 1; }
+    paths=()
+    if [[ "$kind" == checkout ]]; then
+      paths=("${args[@]:1}")
+    else
+      local opts_done=0 want_src=0
+      for a in "${args[@]}"; do
+        if [[ $want_src == 1 ]]; then want_src=0; continue; fi
+        if [[ $opts_done == 1 ]]; then paths+=("$a"); continue; fi
+        case "$a" in
+          --) opts_done=1 ;;
+          -s|--source) want_src=1 ;;
+          -s?*|--source=?*|--staged|--worktree|--quiet) ;;
+          -*) [[ "$a" =~ ^-[SWq]+$ ]] || { GIT_WT_WHY="git restore option $a is not analysed"; return 1; } ;;
+          *) paths+=("$a") ;;
+        esac
+      done
+    fi
+    paths_clean "$dirP" "${paths[@]}" || return 1
+  done
+  return 0
+}
+
 # --- Destructive on non-file state / rare: still force a confirmation ---
 
-echo "$scan" | grep -qE 'git[[:space:]]+(reset[[:space:]]+--(hard|keep)|clean[[:space:]]+-[a-zA-Z]*[fdx]|checkout[[:space:]]+--[[:space:]]|restore([[:space:]]|$))' && \
-  ask "Destructive git command for the working tree (reset --hard / clean -f / checkout -- / restore): uncommitted changes would be lost. Confirm before proceeding."
+GIT_WT_RE='git[[:space:]]+(reset[[:space:]]+--(hard|keep)|clean[[:space:]]+-[a-zA-Z]*[fdx]|checkout[[:space:]]+--[[:space:]]|restore([[:space:]]|$))'
+if echo "$scan" | grep -qE "$GIT_WT_RE" && ! git_wt_ok; then
+  ask "Destructive git command for the working tree (reset --hard / clean -f / checkout -- / restore): uncommitted changes would be lost. Confirm before proceeding."$'\n'"Not cleared by the state check: $GIT_WT_WHY"
+fi
 
 echo "$scan" | grep -qE "${pre}(shred|truncate|mkfs[.a-zA-Z]*)([[:space:]]|\$)" && \
   ask "Destructive command (shred/truncate/mkfs) detected. Confirm before proceeding."

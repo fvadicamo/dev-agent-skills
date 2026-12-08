@@ -1,3 +1,4 @@
 .claude/settings.local.json
 CLAUDE.local.md
 .local/
+plugins/guardrails/tests/.git-state.*/

@@ -56,9 +56,40 @@ Lines starting with `#` and blank lines are ignored.
 | `08-special-vars.txt` | integer-only special vars (`$$`, `$!`, `$PPID`, `$BASHPID`, `$RANDOM`) expand to a bare number, so they cannot move an in-scope path out of scope |
 | `09-nested-interpreters.txt` | fixpoint normalization: a destructive command inside an inner interpreter quote wrapped by an outer one (`ssh '... bash -lc "rm ..."'`) is still detected |
 | `10-glob-and-redir.txt` | a glob whose literal directory prefix sits under an allowed root is confined there; redirections are not mistaken for `rm` operands |
+| `git-state.sh` | the git working-tree rule, decided on **real repo state**: builds git repos in a known state (clean, dirty, staged-only, assume-unchanged, agent worktree, temp copy) and runs the hook inside them. Run by `run.sh` with the full suite, not when you name a cases file |
 
 Keep this table complete when adding a case file. It went six suites out of date once,
 which is how a reader concludes the hook covers less than it does.
+
+## The git working-tree rule: fixtures and mutations
+
+`git checkout -- <paths>` and `git restore` are silent only when the hook can
+show that nothing uncommitted is lost, so their cases need a repo, not a string.
+`git-state.sh` creates its main-clone fixtures under this `tests/` dir (in a
+`.git-state.*` dir removed on exit, gitignored) and **not** under `/tmp`: a temp
+dir is a disposable tree for the rule, and a main clone there would turn every
+`ASK` case into a silent pass for the wrong reason. The run refuses to start if
+`tests/` itself sits in such a location.
+
+`mutations.sh` proves the cases can say no. Each mutation removes one guard from
+a copy of the hook and asserts that **exactly** the cases written for it go red
+and every other case still passes; a mutation whose target is not found exactly
+once is reported as a failure, not as a survivor. It takes about half a minute,
+so it is not run by the pre-commit: run it after touching `git_wt_ok` and its
+helpers, and before a release.
+
+```sh
+bash tests/mutations.sh
+```
+
+The hook must parse under bash 3.2, the stock macOS shell: a syntax error there
+exits 2, which Claude Code reads as a block on **every** Bash command. Where
+Docker is available, both benches run in the official image:
+
+```sh
+docker run --rm -v "$PWD":/w bash:3.2 sh -c \
+  'apk add -q git jq && cd /w && bash tests/run.sh && bash tests/mutations.sh'
+```
 
 ## Overrides (development)
 
