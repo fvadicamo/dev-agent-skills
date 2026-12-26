@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Agent skills and hooks for development workflows - Git, GitHub, skill authoring, safety guardrails, public-repo privacy, and decision records",
-    "version": "1.17.0"
+    "version": "1.18.0"
   },
   "plugins": [
     {
