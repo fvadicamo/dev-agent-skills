@@ -252,7 +252,8 @@ lines.
 That hook only fires for whoever set `core.hooksPath`, so CI (`.github/workflows/tests.yml`)
 runs the same suites on Linux and macOS, on every pull request and on every push to `main`.
 It does not run the privacy check: the denylist is never committed, so there it would have
-nothing to compare against. A green run says nothing about leaked tokens.
+nothing to compare against. A green run says nothing about leaked tokens, nor about the
+version bump described below, which only the pre-commit checks.
 
 **If you change anything under `plugins/<name>/`, bump that plugin's version** in
 `plugins/<name>/.claude-plugin/plugin.json` and in its `marketplace.json` entry. The

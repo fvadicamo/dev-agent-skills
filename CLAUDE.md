@@ -115,7 +115,7 @@ bash plugins/decision-records/tests/run.sh  # check-decisions.sh
 
 `plugins/guardrails/tests/mutations.sh` is the mutation bench of the git
 working-tree rule; it is not in the pre-commit (it is slow), run it when you
-touch that rule. CI runs it on every PR.
+touch that rule. CI runs it every time.
 
 All exit non-zero on failure (usable in pre-commit / CI) and run on macOS and
 Linux. When you change behaviour, add cases that pin the new behaviour **and its
@@ -180,7 +180,8 @@ there too. Two things it does **not** cover, so a green run says nothing about t
 - **the version bump of the change itself**: CI runs the bench of
   `check-version-bump.sh`, not the check, which reads the staged index.
 
-An exit 2 (missing tool) passes the pre-commit for the plugin suites and is red in CI.
+An exit 2 (the suite could not run) passes the pre-commit for the plugin suites and is
+red in CI.
 
 ## Backlog
 

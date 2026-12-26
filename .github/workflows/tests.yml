@@ -1,10 +1,12 @@
-# Runs what the pre-commit runs, for whoever has not armed it: a clone without
-# core.hooksPath, an edit from the web, an outside contribution.
+# Runs the suites the pre-commit runs, for whoever has not armed it: a clone without
+# core.hooksPath, an edit from the web, an outside contribution. All of them every time,
+# not only the ones whose plugin changed.
 #
-# One difference is deliberate. The pre-commit lets a plugin suite's exit 2 (a tool is
-# missing) through, because it must not block a commit over the state of one machine. Here
-# any non-zero exit is red, exit 2 included: a suite that could not run has checked nothing.
+# The pre-commit lets a plugin suite's exit 2 (it could not run: environment) through,
+# because it must not block a commit over the state of one machine. Here any non-zero exit
+# is red, exit 2 included: a suite that could not run has checked nothing.
 #
+# NOT here: the version-bump check, which reads the staged index (its bench does run).
 # NOT here, on purpose: the privacy denylist check. The list is gitignored, so in CI the
 # check has nothing to read and exits 0. A green tick beside its name would say "no leak"
 # about a run that looked at nothing. The privacy-guard SUITE does run: it builds its own
