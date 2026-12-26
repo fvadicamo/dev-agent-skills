@@ -5,6 +5,158 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.0] - 2026-12-26
+
+### Fixed
+
+#### guardrails plugin, **1.8.0 -> 1.9.0**
+
+Three holes, each measured on 1.7.6 when its issue was written and each still open in
+1.8.0: the `exit 0` of `scoped_check`, the `{` that opened a comment, and a git pattern
+that did not know `git checkout .`.
+
+- **An `rm` inside the workspace ended the whole hook (#24).** When every operand of an
+  `rm`/`rmdir` sat in the allowed workspace, `scoped_check` called `exit 0`, and no rule
+  after it looked at the line. `rm -f /tmp/x.log; dd if=/dev/zero of=/dev/sdz`,
+  `rm -f build/x.o && git reset --hard` and `rm -f build/x.o && shred -u secret.key` all
+  ran without a confirmation; so did `rm -f /tmp/x; rmdir /etc/foo`, because the `rmdir`
+  check comes after the `rm` one. It returns now, and the rules below it run.
+- **A `#` inside a word was read as the start of a comment (#26)**, and everything after
+  it disappeared from the view all the rules read, hard blocks included: `echo a{#; rm -rf /`
+  was silent. It is not only an adversarial form. `${#x}` is everyday bash, and
+  `n=${#files[@]}; rm -rf /etc/x` passed the same way. The normalization took a `#` for a
+  comment after `{`, which is part of the word; it also did after a backslash-escaped
+  space or separator (`echo a\ #; rm ...`), and after a line continuation inside a word
+  (`a\<NL>#` is the word `a#`). Three more forms of the same defect came out of the
+  review and are fixed with it: a `#` right after a closing quote
+  (`nix build "$flake"#pkg && rm -rf /etc/x`), a quoted `#` among the operands of an `rm`
+  (`rm /tmp/a '#' /etc/x` checked only `/tmp/a`), and a `#` inside `${ }` or `[[ ]]`
+  (`l=${l%% #*}`, `[[ $l =~ ^(#|$) ]]`, the two idioms that strip or skip comment lines).
+  A comment now opens only where a word starts. Real comments are still comments:
+  `{ # note`, `ls;# note`, a `#` after a continuation between two words, a `#` in the
+  argument of `ssh` or `bash -c`.
+
+### Changed
+
+#### guardrails plugin
+
+- **The git working-tree rule reads the parsed command instead of a text pattern (#25).**
+  The pattern wanted the subcommand right after `git`, and `checkout` right before `--`.
+  Silent until now, and now handled: `git checkout .` and `git checkout <path>` without
+  `--`; `git checkout <tree> -- <paths>`; an option before the flag that matters
+  (`git checkout -q -- f`, `git reset -q --hard`, `git clean -q -fd`, `git clean --force`);
+  `git checkout -f`, `git switch -f` / `--discard-changes`, `git reset --merge`;
+  `git checkout --recurse-submodules`; a long option cut short the way git accepts it
+  (`git reset --har`); `git -C <dir> <any of these>`, `git --no-pager ...`; a quoted verb
+  (`git "reset" --hard`) and a line continuation inside the command. **This means more
+  confirmations than before**, by design where something can be lost, and as a side effect
+  in the cases listed under "what it costs".
+- **`git checkout <words>` without `--` is decided the way git decides it.** One word that
+  names a commit is a branch switch, even when a path has the same name (git takes the
+  branch, measured), and it stays silent whatever the tree looks like: git keeps local
+  changes across a switch, or refuses. One word that matches tracked files (a deleted one
+  included) is a path, and goes through the same state check as `checkout -- <paths>`:
+  silent when it carries nothing uncommitted. Two words or more are never a branch
+  switch: a tree and paths, or paths. So `sed ... f && pytest; git checkout f` is silent,
+  and `git checkout .` in a dirty tree asks.
+- **A checkout or a restore from a tree also overwrites untracked files**, and `git diff`
+  does not know about those: `git checkout HEAD~1 -- old.txt` replaces an untracked
+  `old.txt` without a word, measured. With a tree as the source the rule now asks when an
+  untracked file sits at a path that tree has, when the tree has a file where an untracked
+  directory sits or the reverse, and, with a tree it cannot read (a variable, `-`, `A...B`),
+  when any untracked file is under the paths. The same holds after a `git fetch` or a
+  branch switch earlier on the line (`git fetch && git checkout origin/main -- f`): they
+  move what the name of the tree points at, and the hook reads it before they run. This
+  closes the same gap in `git restore -s <tree>`, which 1.8.0 already cleared on
+  `git diff` alone.
+- **`git -C <dir>` is followed**: the state is read, and the disposable-tree exemption
+  decided, in the directory git will really use. `-C $NAME` is followed too when `NAME`
+  was assigned a literal path earlier on the same line, as a command of its own
+  (`B=/srv/clone; git -C $B checkout -- f`), which is how scripted lines usually name a
+  second clone. Not when the assignment is a prefix of the git command, conditional, in a
+  subshell or a compound, or when the name is bound again; nor yet when it is written
+  `${NAME}`, or is called `C`. Any other global option that points git elsewhere (`-c`,
+  `--git-dir`, `--work-tree`) is not followed: a command the rule reads as destructive
+  asks behind one.
+- **The check for a destructive git hidden in another program no longer counts.** 1.8.0
+  compared the number of pattern matches in the raw text with the number of commands the
+  parser had analysed. A redirection inside an analysed command made the two disagree in
+  the unsafe direction: `git checkout >/dev/null -- clean.py; bash -c 'git checkout -- dirty.py'`
+  was silent, measured on 1.8.0. Now the parser hands back the text of every command it
+  did **not** analyse as a git command, plus the heredoc bodies, and no destructive form
+  may be left in that residue. Nothing is counted, so nothing can be balanced. A command
+  with an option word the hook cannot read (`git clean -fd$X`) stays in the residue.
+- **`GIT_DIR` stays set.** After `export GIT_DIR=...`, an absolute `cd` made the rule trust
+  the directory again and read the state of the wrong repo (silent on 1.8.0, measured).
+  From a word naming `GIT_*` or `CDPATH` to the end of the line the directory is now
+  unknown.
+- **Three decisions go the other way, toward fewer confirmations.** `git clean -nd` is a
+  dry run like `-n -d`, and no longer asks (1.8.0 saw the `d` of the cluster and not the
+  `n`); the options are read the way git reads them, so `-enode_modules` is an exclude
+  pattern and not a `-n`. A comment at the end of an analysed command (`git checkout -- f # not git reset --hard`)
+  is not a hidden command; a comment on a line of its own still asks, as before. And
+  another git command on the line counts only when it comes **before** the restore and is
+  not one of the read-only commands the rule lists (`status`, `diff`, `log`...); a fetch,
+  a push or a branch switch counts only for a restore from a tree. 1.8.0 asked on
+  `git checkout -- f && git pull`, and on a `git fetch` in front of a plain
+  `git checkout -- f`. The saving stops where the line has a pipe, a `&` or a compound
+  (`if`, `for`, `{ }`) anywhere: there the order on the line is not taken for the order
+  of execution, and a later git command counts too, so
+  `git checkout -- f && git pull | tail -3` still asks.
+- **What it costs.** Replayed on 5,469 git command lines from real agent sessions, each
+  with the working directory it ran in (the hook only reads): 4,588 were silent and stay
+  silent, 269 asked and still ask, and 608 that were silent now ask. Of those, 335 name a
+  directory that no longer exists, so the replay cannot say what they would have done.
+  Of the 5,134 lines it can judge, 273 (5.3%) now ask. 161 of them carry a command
+  substitution somewhere on the line (154) or a quote the lexer reads as unterminated
+  (7), which 1.8.0 already treated as "cannot establish" for the forms it knew
+  (`git checkout -- f; echo "$(date)"` asked then too): the rule is the same, it now meets
+  more commands. In 70 the hook cannot tell where git runs (`cd "$d"`, `git -C "$a/$b"`,
+  a `cd` in a conditional position or a subshell); 15 are `reset --hard`, `clean -f` or
+  `checkout -f` in a real clone, which ask by design; 11 have another git command on the
+  line that counts (5 before the restore, 6 on a line with a pipe or a compound); 10 run a
+  destructive git through another program or behind `-c`; 6 are other reasons (an option
+  the rule does not analyse, a non-literal path, a file that really is modified). Three
+  lines went from asking to silent.
+- **Known limits, stated in the header of the rule.** `git checkout <word>` without `--`,
+  in a directory the hook cannot name, is looked up in the last directory it followed: it
+  asks when the word can only be a path (`.`, `./x`, `/x`, `:/`) or is a tracked path
+  there, and two words always ask; a word that is a path only where the shell really went
+  is taken for a branch switch, because there is no repo to ask and asking on every
+  `cd "$d" && git checkout main` would bury the confirmations that matter. One word it
+  cannot read (`git checkout $B`) asks only while the tree has uncommitted changes to
+  tracked files. `git checkout <path>` without `--` behind another program
+  (`xargs git checkout`, `bash -c 'git checkout f'`) is silent, and so is a heredoc fed to
+  `bash` with nothing destructive outside it. The rule knows `reset`, `clean`, `checkout`,
+  `switch` and `restore` by name: a git alias (`git co -- f`) and the other subcommands
+  that discard work (`stash drop`, `rm -f`) are not read, as before. An option word that
+  is a variable (`git clean $OPTS`) is silent unless the part the hook can read already
+  names the option (`git clean -fd$X`). On a line that already carries a destructive form,
+  the mention of another one in a string asks, as before. A checkout option the rule does
+  not analyse (`-p`, `-m`, `--pathspec-from-file`) asks. `git checkout --theirs f` during a merge
+  conflict asks every time: the file is unmerged, `git diff` reports it, and the hook does
+  not tell untouched conflict markers from a hand-made resolution (pinned as a cost, `c70`).
+
+### Added
+
+#### guardrails plugin
+
+- **Cases.** `tests/cases/11-rm-then-more.txt` (#24) and `tests/cases/12-comment-word.txt`
+  (#26); in `tests/git-state.sh` the cases from `c51` on (#25), on real repos: a branch
+  named like a dirty directory, a tracked file deleted and not committed, an untracked
+  file the source tree has, a second clone reached with `-C`. Against 1.8.0, 125 of the
+  456 cases go red: 120 on forms that were silent, 5 on forms that asked without need.
+- **`tests/mutations.sh` reaches beyond the git rule**: a second kind of mutation runs
+  against the `cases/*.txt` tables, for the two text rules this release changes (put the
+  `exit 0` back, put `{` back, and one mutation for each condition this release adds on
+  where a comment opens). The other text rules still have cases and no mutations. Mutants
+  run in parallel, and a mutant that crashes is reported, not counted as a kill.
+  `tests/git-state.sh` no longer reads the user's git configuration: a global
+  `commit.gpgsign`, `merge.ff=only` or excludes file turned cases red for a reason that was
+  not the hook. Writing the mutations found lines of the new code that no case could reach,
+  and cases that passed beside the guard they were written for: the lines were removed,
+  the cases rewritten.
+
 ## [1.18.0] - 2026-12-26
 
 ### Added

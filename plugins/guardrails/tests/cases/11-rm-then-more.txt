@@ -1,0 +1,23 @@
+# An rm/rmdir whose targets all sit in the workspace clears the rm rule, and only
+# that one. Up to 1.8.0 it ended the whole hook (`exit 0` in scoped_check), so
+# whatever followed it on the line ran without any rule looking at it.
+# --- the rules after an in-scope rm still run ---
+ASK ::: - ::: rm -f /tmp/x.log; dd if=/dev/zero of=/dev/sdz
+ASK ::: - ::: rm -f build/x.o && git reset --hard
+ASK ::: - ::: rm -f build/x.o && shred -u secret.key
+ASK ::: - ::: rm -f build/x.o; truncate -s 0 data.db
+ASK ::: - ::: rm -f build/x.o; mkfs.xfs /dev/sdz1
+ASK ::: - ::: rm -f build/x.o; git clean -fdx
+ASK ::: /srv/scratch ::: rm -rf /srv/scratch/x; dd if=/dev/zero of=/dev/sdz
+# --- an in-scope rm, then an rmdir that leaves the workspace: rmdir is its own check ---
+ASK ::: - ::: rm -f /tmp/x; rmdir /etc/foo
+# --- control: an out-of-scope rm asked before the fix too, and still does ---
+ASK ::: - ::: rm -f /etc/x; dd if=/dev/zero of=/dev/sdz
+# --- nothing destructive after it: still silent ---
+SILENT ::: - ::: rm -f build/x.o
+SILENT ::: - ::: rm -f /tmp/x.log; rmdir nodes
+SILENT ::: - ::: rm -f build/x.o && ls -la && echo done
+SILENT ::: /srv/scratch ::: rm -rf /srv/scratch/x; rmdir /srv/scratch/y
+# --- a mention after an in-scope rm stays a mention ---
+SILENT ::: - ::: rm -f build/x.o; echo "dd if=/dev/zero of=/dev/sdz"
+SILENT ::: - ::: rm -f build/x.o; git commit -m "why git reset --hard asked"

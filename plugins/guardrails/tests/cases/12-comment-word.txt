@@ -1,0 +1,48 @@
+# A `#` opens a comment only where a word starts. Up to 1.8.0 the normalization
+# also took it for one after `{`, after a closing quote, after an escaped space
+# or separator, after a line continuation inside a word, inside ${ } and inside
+# [[ ]]: bash runs what follows, and no rule saw it.
+# --- `{` is part of the word: a{# and the everyday ${#var} ---
+ASK ::: - ::: echo a{#; rm -rf /etc/x
+ASK ::: - ::: echo a{#; dd if=/dev/zero of=/dev/sdz
+BLOCK ::: - ::: echo a{#; rm -rf /
+ASK ::: - ::: echo ${#x}; rm -rf /etc/x
+ASK ::: - ::: n=${#files[@]}; rm -rf /etc/x
+# --- a backslash makes the space or the separator part of the word ---
+ASK ::: - ::: echo a\ #; rm -rf /etc/x
+ASK ::: - ::: echo \;#; rm -rf /etc/x
+ASK ::: - ::: echo \|#; shred -u secret.key
+# --- a line continuation inside a word: a\<NL># is the word a# ---
+ASK ::: - ::: echo a\<NL>#; rm -rf /etc/x
+ASK ::: - ::: echo a\ \<NL>#; rm -rf /etc/x
+# --- right after a closing quote: "$flake"#pkg is one word ---
+ASK ::: - ::: nix build "$flake"#pkg && rm -rf /etc/x
+ASK ::: - ::: echo ''#; rm -rf /etc/x
+BLOCK ::: - ::: echo "a"#1; rm -rf /
+# --- a quoted # is data, also for the rm that reads the operands after it ---
+ASK ::: - ::: rm -f /tmp/a '#x'; rm -rf /etc/x
+ASK ::: - ::: rm /tmp/a '#' /etc/x
+SILENT ::: - ::: rm -f /tmp/a '#x'
+# the # comes back before the operands are judged: the path is under the extra root
+SILENT ::: /srv/#s ::: rm -rf '/srv/#s/x'
+# --- inside ${ } and inside [[ ]]: the two idioms that skip or strip comment lines ---
+ASK ::: - ::: echo ${x%% #*}; rm -rf /etc/x
+ASK ::: - ::: l=${l%% #*}; dd if=/dev/zero of=/dev/sdz
+ASK ::: - ::: [[ $l =~ ^[[:space:]]*(#|$) ]] && continue; rm -rf /etc/x
+# --- still comments: nothing after the # runs ---
+SILENT ::: - ::: { # rm -rf /etc/x<NL>ls; }
+SILENT ::: - ::: ls # rm -rf /etc/x
+SILENT ::: - ::: ls;# rm -rf /etc/x
+SILENT ::: - ::: (# rm -rf /etc/x<NL>ls)
+# after a ${ } or a [[ ]] has closed, a comment is a comment again
+SILENT ::: - ::: echo ${x} # rm -rf /etc/x
+SILENT ::: - ::: [[ -f f ]] # rm -rf /etc/x
+# an escaped backslash escapes nothing after it: the space is a real one
+SILENT ::: - ::: ls \\ # rm -rf /etc/x
+# a continuation between words: the # still starts a word
+SILENT ::: - ::: ls \<NL># rm -rf /etc/x
+SILENT ::: - ::: ls -la \<NL>  /tmp # rm -rf /etc/x
+# the argument of an interpreter is a command line: a # there can open a comment
+SILENT ::: - ::: ssh host 'ls # note; rm -rf /data'
+SILENT ::: - ::: eval "rm -rf /tmp/junk # note"
+ASK ::: - ::: ssh host 'ls "a"#b; rm -rf /data'

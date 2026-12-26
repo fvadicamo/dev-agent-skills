@@ -168,8 +168,9 @@ Safety guardrails for running Claude Code with reduced supervision (for example 
 | `rm` runs without a second look | Prompts for confirmation and enumerates the resolved operands so you see what would be deleted |
 | Temp-file cleanup triggers the same prompt | `rm` whose operands all sit strictly under a temp dir (`/tmp`, `/private/tmp`, `/var/tmp`, `/var/folders`) is exempted |
 | Destructive commands hidden in `ssh '...'` slip through | Catches commands wrapped in `ssh '...'` / `sh -c "..."` |
-| `git reset --hard`, `dd`, `mkfs`, `shred` run unguarded | Prompts for confirmation before each |
+| `git reset --hard`, `dd`, `mkfs`, `shred` run unguarded | Prompts for confirmation before each, also when a harmless `rm` of a temp file comes first on the same line |
 | Every `git checkout --` / `git restore` prompts, even restoring a file the same command just mutated | Decided on repo state: silent when `git diff` and `git diff --cached` are clean on the literal paths in the directory the command really runs in, or when the repo git acts on is a disposable tree (a temp-dir copy, or an agent worktree under `.claude/worktrees/`). `reset --hard` / `clean -f` outside a disposable tree, and anything the hook cannot establish, still prompt |
+| `git checkout .` discards like `git checkout -- .`, and only the second is noticed | The git rule reads the parsed command, not a pattern: `git checkout <path>` without `--` (the repo is asked whether a word is a branch or a path), an option before the flag that matters (`git reset -q --hard`), `git -C <dir> ...`, `checkout -f`, `switch --discard-changes`. A plain branch switch stays silent. A checkout or restore from a tree (`git checkout HEAD~1 -- f`) also asks when it would overwrite an untracked file, which `git diff` does not see. The rule knows `reset`, `clean`, `checkout`, `switch` and `restore` by name: a git alias for one of them is not read |
 
 The hook is harness-only - it adds no token cost to the model context.
 

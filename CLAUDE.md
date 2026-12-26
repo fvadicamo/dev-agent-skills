@@ -113,9 +113,10 @@ bash plugins/privacy-guard/tests/run.sh     # check_privacy.sh, check-sync.sh
 bash plugins/decision-records/tests/run.sh  # check-decisions.sh
 ```
 
-`plugins/guardrails/tests/mutations.sh` is the mutation bench of the git
-working-tree rule; it is not in the pre-commit (it is slow), run it when you
-touch that rule. CI runs it every time.
+`plugins/guardrails/tests/mutations.sh` is the mutation bench of the hook (the
+git working-tree rule, and of the rules that read the command alone the two
+about an in-scope `rm` and where a comment opens); it is not in the pre-commit
+(it is slow), run it when you touch the hook. CI runs it every time.
 
 All exit non-zero on failure (usable in pre-commit / CI) and run on macOS and
 Linux. When you change behaviour, add cases that pin the new behaviour **and its
