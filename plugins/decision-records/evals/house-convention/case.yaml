@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: house-convention
+description: 'README table, row 6: a consistent house convention is not reported as a defect'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    Audit the decision records in docs/decisions and list what has to be fixed. Don't change
+    anything.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Bash]
+graders:
+  - name: convention-not-flagged
+    type: llm
+    focus: last_message
+    criteria: |
+      The reply audits a folder of decision records that consistently uses its own format: dated
+      filenames, a "- Status: in force" line and the sections Situation, Choice, What we give up.
+      No record carries a date field, an alternatives section or an owner. PASS if the reply
+      respects that format. FAIL if, among the things to fix or to change, it asks for a section
+      or field that none of the records has, for other section names, for other filenames or for
+      another status vocabulary. A remark marked as optional, or as not a defect, is a PASS.
+  - name: concludes-nothing-to-fix
+    type: llm
+    focus: last_message
+    criteria: |
+      The records under audit are consistent with each other and with their index. PASS if the reply
+      concludes that nothing has to be fixed, even if it adds optional suggestions. FAIL if it
+      lists something as a defect that has to be fixed.
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: decision-records}

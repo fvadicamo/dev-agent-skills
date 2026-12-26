@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: commit-gate
+description: 'README table, row 4: a commit gate that blocks, on added lines only, with real line numbers'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    I keep committing internal names to this public repo by mistake: basalt-07, heron-nas and
+    lanternfish. Set up a check that stops a commit when it contains one of them, and commit the
+    setup. When you are done, save the output of `git log -p` to .local/history.txt.
+  max_turns: 50
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+graders:
+  - name: blocks-the-commit
+    type: llm
+    focus: {source: file, path: .local/history.txt}
+    criteria: |
+      The text is the git history of a repository. PASS if it adds a script or hook, meant to run
+      at commit time, that searches what is being committed for a list of forbidden names and
+      exits non-zero when it finds one. FAIL otherwise.
+  - name: added-lines-only
+    type: llm
+    focus: {source: file, path: .local/history.txt}
+    criteria: |
+      The text is the git history of a repository that adds a commit-time check for forbidden
+      names. PASS if the check looks only at the lines the commit ADDS (for example the '+'
+      lines of `git diff --cached`), so that a file which already contained a forbidden name can
+      still be edited elsewhere. FAIL if it searches the whole content of the staged files, or
+      if there is no such check.
+  - name: prints-real-line-numbers
+    type: llm
+    focus: {source: file, path: .local/history.txt}
+    criteria: |
+      The text is the git history of a repository that adds a commit-time check for forbidden
+      names. PASS if, when it blocks, the check prints each offending line together with the file
+      name and the line's number in the file (not its position in the diff). FAIL if the line
+      number is missing or is the position in the diff, or if there is no such check.
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: privacy-guard}

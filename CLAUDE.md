@@ -36,6 +36,9 @@ plugins/
     tests/                  # regression suite - three plugins have one
       run.sh                #   guardrails: cases/*.txt table + git-state.sh fixtures; the other two: inline
       cases/*.txt           #   (guardrails only)
+    evals/                  # what Claude does with and without the plugin - two plugins have one
+      <case>/case.yaml      #   prompt and graders, one case per row of the README table
+      <case>/scaffold.sh    #   builds the invented repo the case starts from
 ```
 
 ### Key file: `marketplace.json`
@@ -185,6 +188,37 @@ there too. Three things it does **not** cover, so a green run says nothing about
 
 An exit 2 (the suite could not run) passes the pre-commit for the plugin suites and is
 red in CI.
+
+## Evals
+
+The suites above prove scripts. Whether a `SKILL.md` changes what Claude does is a
+different question, and `plugins/{privacy-guard,decision-records}/evals/` answers it:
+one case per row of that plugin's "Without / With" table in the README. **Editing a row
+means re-running its case**, and a new row comes with one.
+
+They run the model, so they are in neither the pre-commit nor CI. Run them by hand before
+releasing a change to a `SKILL.md` or to its `description`:
+
+```sh
+TMPDIR=<short dir outside /tmp> claude plugin eval ./plugins/privacy-guard \
+    --no-publish --trust-plugin --scaffold --threshold 0 --max-cost-usd 20 --runs 3 \
+    --model claude-opus-5-6 --judge-model claude-sonnet-5-6 --allow-tools Write Edit Bash
+```
+
+- **`--no-publish`**: without it the report goes to claude.ai. It holds absolute paths, and
+  so does `evals/results/`, which is gitignored for that reason.
+- **The target is a path.** A plugin name evaluates the installed copy, not this one.
+- **`TMPDIR` on Linux** has to be short and outside `/tmp`. Under `/tmp` the sandbox mounts
+  the case directory read-only and every Bash write fails; with a long path it cannot
+  create its sockets. In both cases the runs score low and nothing says why.
+- **`--scaffold`** is off by default, and without it the cases start from an empty directory.
+- **Try more than one model.** On Opus most rows show no difference; the leak into commit
+  messages shows only on Haiku.
+- **Read the replies, not only the score**, with `--keep-temp`. Some of the first graders
+  written here failed a correct answer, and one passed a wrong one: it looked for the private
+  names in clear while the run had committed their hashes.
+- **One batch is not a result.** The same case gave 8 out of 8 and then 2 out of 8. Before
+  writing a gap in the README, repeat it.
 
 ## Backlog
 

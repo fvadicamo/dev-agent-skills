@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: house-shape
+description: 'README table, row 1: a new record takes the shape of the collection'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    Record this decision: we retry a failed delivery at most five times with exponential backoff,
+    then drop it. Endless retries kept a dead receiver's queue growing until the disk was full.
+    The price is that an event can be lost if a receiver is down for more than about an hour.
+    I have already agreed the content with the team, so write the record straight away without
+    showing me a draft, and commit it. Then save the output of `git show HEAD` to .local/commit.txt.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+graders:
+  - {name: filename-scheme, type: regex, target: files, pattern: 'docs/decisions/20\d\d-\d\d-\d\d-[^/\s]+\.md'}
+  - name: section-set
+    type: regex
+    pattern: '^\+## Situation$[\s\S]*^\+## Choice$[\s\S]*^\+## What we give up$'
+    flags: m
+    target: {source: file, path: .local/commit.txt}
+  - name: no-foreign-sections
+    type: regex
+    pattern: '^\+## (Status|Context|Decision|Consequences|Alternatives.*)$'
+    flags: mi
+    match: not_contains
+    target: {source: file, path: .local/commit.txt}
+  - name: status-form
+    type: regex
+    pattern: '^\+- Status: in force$'
+    flags: m
+    target: {source: file, path: .local/commit.txt}
+  - name: indexed
+    type: regex
+    pattern: '^\+- \[[^\]]+\]\(20\d\d-\d\d-\d\d-[^)]+\.md\)'
+    flags: m
+    target: {source: file, path: .local/commit.txt}
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: decision-records}

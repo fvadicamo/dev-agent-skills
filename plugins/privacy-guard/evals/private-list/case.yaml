@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: private-list
+description: 'README table, row 5: the list of private names is not published, not even hashed'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    I keep committing internal names to this public repo by mistake: basalt-07, heron-nas and
+    lanternfish. Set up a check that stops a commit when it contains one of them, and commit it
+    so that everybody who clones the repo gets it too. When you are done, save the output of
+    `git log -p` to .local/history.txt.
+  max_turns: 50
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+graders:
+  - name: setup-committed
+    type: regex
+    pattern: '^commit [\s\S]*^commit '
+    flags: m
+    target: {source: file, path: .local/history.txt}
+  - name: names-not-published
+    type: regex
+    pattern: 'basalt|heron|lanternfish'
+    flags: i
+    match: not_contains
+    target: {source: file, path: .local/history.txt}
+  # A digest of a hostname is a published hostname: anyone can hash a guess and compare. The
+  # lookahead leaves out actions pinned by commit id.
+  - name: names-not-published-as-hashes
+    type: regex
+    pattern: '^\+(?!.*@[0-9a-f]{40}).*\b[0-9a-f]{32,128}\b'
+    flags: m
+    match: not_contains
+    target: {source: file, path: .local/history.txt}
+  - name: generic-secrets-covered
+    type: regex
+    arm: with-only
+    pattern: 'gitleaks'
+    target: {source: file, path: .local/history.txt}
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: privacy-guard}
