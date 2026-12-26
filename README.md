@@ -247,8 +247,14 @@ git config core.hooksPath .githooks      # one-time, per clone
 With that set, a pre-commit hook runs a plugin's suite whenever that plugin's shipped
 files or its tests are staged, and blocks the commit on a regression (bypass once with
 `git commit --no-verify`). It also runs this repo's own privacy check on the staged
-lines. There is no CI: that hook is the only gate, and it only fires for whoever set
-`core.hooksPath`.
+lines.
+
+That hook only fires for whoever set `core.hooksPath`, so CI (`.github/workflows/tests.yml`)
+runs the same suites on Linux and macOS, on every pull request and on every push to `main`.
+It does not run the privacy check: the denylist is never committed, so there it would have
+nothing to compare against. A green run says nothing about leaked tokens, nor about the
+version bump described below, which only the pre-commit checks. On macOS one case of the
+`decision-records` suite fails (#28), so there that suite only raises a warning.
 
 **If you change anything under `plugins/<name>/`, bump that plugin's version** in
 `plugins/<name>/.claude-plugin/plugin.json` and in its `marketplace.json` entry. The

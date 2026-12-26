@@ -1,0 +1,88 @@
+# Runs the suites the pre-commit runs, for whoever has not armed it: a clone without
+# core.hooksPath, an edit from the web, an outside contribution. All of them every time,
+# not only the ones whose plugin changed.
+#
+# The pre-commit lets a plugin suite's exit 2 (it could not run: environment) through,
+# because it must not block a commit over the state of one machine. Here any non-zero exit
+# is red, exit 2 included: a suite that could not run has checked nothing.
+#
+# NOT here: the version-bump check, which reads the staged index (its bench does run).
+# NOT here, on purpose: the privacy denylist check. The list is gitignored, so in CI the
+# check has nothing to read and exits 0. A green tick beside its name would say "no leak"
+# about a run that looked at nothing. The privacy-guard SUITE does run: it builds its own
+# synthetic denylist.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  # No branch filter: a PR stacked on another branch must run too.
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  suites:
+    name: suites (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The suites claim stock macOS bash 3.2 too: the log says which one ran.
+      - name: tool versions
+        run: |
+          bash --version | head -1
+          git --version
+          jq --version
+          python3 --version
+
+      # !cancelled(): one red suite must not hide the result of the next.
+      - name: guardrails
+        if: ${{ !cancelled() }}
+        run: bash plugins/guardrails/tests/run.sh
+      - name: privacy-guard
+        if: ${{ !cancelled() }}
+        run: bash plugins/privacy-guard/tests/run.sh
+      # Tolerated on macOS only, until #28: one case needs README.md and readme.md side by
+      # side, and there they are the same file. The other three suites stay blocking.
+      - name: decision-records
+        id: decision-records
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ runner.os == 'macOS' }}
+        run: bash plugins/decision-records/tests/run.sh
+      - name: decision-records failed on macOS, tolerated
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.decision-records.outcome == 'failure' }}
+        run: | # a block: in a one-line value the # of an issue number starts a comment
+          echo "::warning title=decision-records suite FAILED on macOS::Tolerated until #28. One known case fails; more than one is a regression this job does not block."
+      - name: version-bump check
+        if: ${{ !cancelled() }}
+        run: bash .githooks/tests/run.sh
+
+  # Too slow for every commit, which is why the pre-commit leaves them out; here nobody
+  # waits at a prompt. Linux only: they measure the cases and the documentation, not the
+  # platform, and the suites above already cover macOS.
+  benches:
+    name: bench (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: guardrails mutations
+            script: plugins/guardrails/tests/mutations.sh
+          - name: decision-records claims
+            script: plugins/decision-records/tests/claims.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash ${{ matrix.script }}

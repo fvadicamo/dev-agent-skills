@@ -19,6 +19,8 @@ Skills are model-invoked (Claude activates them based on user intent, not slash 
 ```
 .claude-plugin/
   marketplace.json          # Marketplace registry: lists all plugins
+.github/workflows/
+  tests.yml                 # CI: the four suites on Linux and macOS, plus the two slow benches
 plugins/
   <plugin-name>/
     .claude-plugin/
@@ -112,8 +114,8 @@ bash plugins/decision-records/tests/run.sh  # check-decisions.sh
 ```
 
 `plugins/guardrails/tests/mutations.sh` is the mutation bench of the git
-working-tree rule; it is not in the pre-commit (about half a minute), run it
-when you touch that rule.
+working-tree rule; it is not in the pre-commit (it is slow), run it when you
+touch that rule. CI runs it every time.
 
 All exit non-zero on failure (usable in pre-commit / CI) and run on macOS and
 Linux. When you change behaviour, add cases that pin the new behaviour **and its
@@ -165,8 +167,23 @@ dir, not `.git/hooks/`):
 git config core.hooksPath .githooks
 ```
 
-Bypass a single commit with `git commit --no-verify`. There is **no CI**: the
-pre-commit is the only gate, and it only fires for whoever set `core.hooksPath`.
+Bypass a single commit with `git commit --no-verify`.
+
+The pre-commit only fires for whoever set `core.hooksPath`. For everyone else there is
+`.github/workflows/tests.yml`: on every PR, whatever its base branch, and on every push
+to `main`, it runs the four suites on Linux and macOS, plus `mutations.sh` and
+`decision-records/tests/claims.sh` on Linux. Adding the next plugin's suite is one step
+there too. Three things it does **not** cover, so a green run says nothing about them:
+
+- **the privacy denylist**: the list is gitignored, so CI has nothing to compare against,
+  and the check is left out rather than shown green;
+- **the version bump of the change itself**: CI runs the bench of
+  `check-version-bump.sh`, not the check, which reads the staged index;
+- **the `decision-records` suite on macOS**, until #28: one case fails there, so the step
+  only raises a warning.
+
+An exit 2 (the suite could not run) passes the pre-commit for the plugin suites and is
+red in CI.
 
 ## Backlog
 

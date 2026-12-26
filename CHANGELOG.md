@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.0] - 2026-12-26
+
+### Added
+
+#### repo
+- `.github/workflows/tests.yml`: the regression suites now run in CI, on every pull request
+  and on every push to `main` (#15). Until now they ran only from the pre-commit, which
+  fires only for whoever set `core.hooksPath`: a contribution from a clone without it, or
+  an edit from the web, ran nothing, on a repo that ships a guard against destructive
+  commands and one against leaks.
+- Four suites, not the two #15 names: `guardrails`, `privacy-guard`, `decision-records` and
+  `.githooks/tests/run.sh`, on Linux **and** macOS, so "runs on macOS and Linux" is checked
+  at every run instead of stated once. Each is its own step and a red one does not stop the
+  next.
+- `plugins/guardrails/tests/mutations.sh` and `plugins/decision-records/tests/claims.sh` run
+  too, on Linux. They stay out of the pre-commit because they are slow; in CI nobody waits
+  at a prompt, and a bench that depends on someone remembering it is the kind that goes stale.
+- An exit 2 (the suite could not run) is red in CI, while the pre-commit lets it through
+  for the plugin suites: a suite that could not run has checked nothing.
+- On its first run it found that the `decision-records` suite does not pass on macOS: 1 case
+  of 118 needs `README.md` and `readme.md` side by side, and there they are the same file
+  (#28). That step only warns on macOS until the case is fixed; the other three suites block.
+- `pull_request` carries no branch filter, so a PR stacked on another branch runs as well.
+- The denylist check is deliberately **not** in CI. The list is not versioned, so the check
+  would exit 0 having read nothing, and a green tick would read as "no leak".
+
+### Changed
+
+#### repo
+- `CLAUDE.md` and `README.md` no longer say there is no CI, and say what a green run does
+  not cover.
+
 ## [1.17.0] - 2026-12-08
 
 ### Changed

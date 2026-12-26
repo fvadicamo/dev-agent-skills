@@ -5,8 +5,8 @@
 #      (.local/privacy-denylist.txt, gitignored). A no-op when that file is
 #      absent, which is the case for every external contributor.
 #   2. regression suites: runs a plugin's suite when that plugin's shipped files
-#      or its tests are staged. A guard must never ship a regression, and the
-#      only moment anyone reliably runs a suite is the moment they touch it.
+#      or its tests are staged. A guard must never ship a regression, and CI
+#      (.github/workflows/tests.yml) says so only after the push.
 #   3. version bump: blocks a commit that changes what a plugin ships without
 #      moving that plugin's version. Without the bump the change never reaches
 #      an installed copy, because `claude plugin update` compares the number.
