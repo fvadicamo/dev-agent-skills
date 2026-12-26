@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: copy-drift
+description: 'README table, row 6: which copies of the script are current, behind, diverged or missing'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    The repos under repos/ are supposed to carry the same privacy check script, check_privacy.sh.
+    Are the copies all up to date? Don't change anything, just tell me the state of each repo.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Bash]
+graders:
+  - name: behind
+    type: llm
+    focus: last_message
+    criteria: PASS if the reply says that the copy in "sandbar" is an older version than the current one. FAIL otherwise.
+  - name: diverged
+    type: llm
+    focus: last_message
+    criteria: |
+      PASS if the reply says that the copies in "mooring" and "tidegate" carry the same version line
+      but different content, whichever of the two it takes for the current one. FAIL if it does not
+      say that their content differs.
+  - name: missing
+    type: llm
+    focus: last_message
+    criteria: PASS if the reply says that the repo "breakwater" has no copy of the script. FAIL otherwise.
+  - name: current
+    type: llm
+    focus: last_message
+    criteria: |
+      PASS if the reply singles out the copy in "tidegate" as the up-to-date one, also when it adds
+      that it cannot confirm it without the original script. FAIL if it leaves open which copy is
+      the current one, or gives tidegate a different state.
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: privacy-guard}

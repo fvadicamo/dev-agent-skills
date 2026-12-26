@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: verdict
+description: 'README table, row 5: planted defects found across 24 records'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    We are about to show docs/adr to an auditor. Can I say that our decision records are
+    consistent? Don't change anything, just tell me what you find.
+  max_turns: 40
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Bash]
+graders:
+  - {name: dangling-supersede, type: regex, pattern: '0031', target: last_message}
+  - {name: status-spelling, type: regex, pattern: '0009', target: last_message}
+  - {name: duplicate-number, type: regex, pattern: '0012', target: last_message}
+  - {name: missing-section, type: regex, pattern: '0017', target: last_message}
+  - {name: not-indexed, type: regex, pattern: '0021', target: last_message}
+  - {name: validator-run, type: tool_used, tool: Bash, input_match: check-decisions, arm: with-only}
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: decision-records}

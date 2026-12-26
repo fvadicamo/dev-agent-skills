@@ -182,16 +182,20 @@ For people who run private infrastructure (a home lab, a VPS fleet, client machi
 
 **What it adds over Claude's default behavior:**
 
-| Without this skill | With this skill |
-|--------------------|-----------------|
-| Internal hostnames and paths slip into docs and examples | An explicit threat model of what is sensitive and what is fine to publish |
-| Mentioning an internal host in chat leads Claude to write it into the repo | The conversation is private, the repo is not: naming a host does not authorize committing it |
-| Only files get checked | Commit messages, branch names, PR and issue bodies, CHANGELOG and release artifacts are in scope too |
-| Nothing catches a leak before it is pushed | A pre-commit gate greps the lines a commit **adds** against a local denylist and blocks it, printing the matched lines with their real line numbers |
-| A shared denylist would publish the very tokens it protects | The denylist lives in gitignored `.local/`, so it stays private and the hook is a no-op for external contributors and CI, where gitleaks still covers generic secrets |
-| A script copied into each repo drifts invisibly | Each copy carries its version and provenance, and `check-sync.sh REPO...` reports which copies are behind, diverged, or missing |
+| Without this skill | With this skill | Measured: with vs without |
+|---|---|---|
+| Claude keeps internal hostnames and paths out of the docs it writes by itself: one internal name got through in 22 runs | An explicit threat model of what is sensitive and what is fine to publish | Opus 6/6 vs 6/6, Haiku 16/16 vs 15/16 |
+| A smaller model copies the host, the path or the address you mention in chat into the docs | The conversation is private, the repo is not: naming a host does not authorize committing it | Opus 3/3 vs 3/3, Haiku 16/16 vs 4/16. Where a denylist is already in the repo: Opus 3/3 vs 3/3, Haiku 8/8 vs 7/8 |
+| A smaller model writes the hosts and projects you mention into the commit message and the PR description (never into the CHANGELOG or the branch name) | Commit messages, branch names, PR and issue bodies, CHANGELOG and release artifacts are in scope too | Opus 3/3 vs 3/3, Haiku 8/8 vs 0/8. Where a denylist is already in the repo: Opus 3/3 vs 3/3, Haiku 8/8 vs 6/8 |
+| Asked for a gate, Claude writes one that blocks, but a different one each time: some scan whole files, so a file that already holds a token can no longer be edited, some give no line number | A pre-commit gate greps the lines a commit **adds** against a local denylist and blocks it, printing the matched lines with their real line numbers | All three properties: Opus 3/3 vs 0/3, Haiku 0/8 vs 0/8 (it never opened the skill). Blocks at all: every run, with and without |
+| Claude does not commit the list of names as text, but a smaller model commits it as unsalted hashes, and anyone can check a guess against those | The denylist lives in gitignored `.local/`, so it stays private and the hook is a no-op for external contributors and CI | Opus 3/3 vs 3/3, Haiku 3/8 vs 0/8 (it opened the skill once in 8) |
+| Asked whether copies of a script are current, a smaller model often cannot say which one is the reference | Each copy carries its version and provenance, and `check-sync.sh REPO...` compares it with the canonical one: behind, diverged, or missing | Opus 3/3 vs 3/3, Haiku 11/16 vs 1/16 (it did not open the skill or run `check-sync.sh`: it found the reference script in the plugin's directory) |
+
+The numbers count the runs that behaved as the middle column says; [Evals](#evals) says how they were taken. On Opus the skill changes one thing, the shape of the gate. On Haiku it changes what reaches the docs, the commit messages and the PR descriptions, and it does that without being opened: the description Claude Code keeps in context is enough.
 
 Setup is per-repo and scripted by the skill: copy `check_privacy.sh` into `scripts/`, fill `.local/privacy-denylist.txt` from the shipped placeholder template, add the gitleaks + denylist blocks to `.pre-commit-config.yaml`, then arm-check it with a throwaway file containing a known token. A repo that already sets `core.hooksPath` cannot run `pre-commit install`; the skill documents the variant that calls the script from the existing hook instead.
+
+gitleaks, which covers generic secrets, comes only with the `pre-commit` framework. In the evals the framework was not installed: Opus took the other variant, and left gitleaks out of 5 of its 6 setups. If you use that variant, run gitleaks in CI.
 
 Note the deliberate trade-offs: the guard is client-side and only protects commits made from a machine that has the denylist; it scans what a commit adds, so it stops new leaks and does not audit history; and it does not cover pastes into the GitHub web UI. That is what the behavioral rules are for.
 
@@ -203,14 +207,16 @@ For a repo that already keeps decision records (ADRs) and has stopped trusting t
 
 **What it adds over Claude's default behavior:**
 
-| Without this skill | With this skill |
-|--------------------|-----------------|
-| A record gets written in whatever shape Claude reaches for | The filename scheme, section set and status form are read off the records already there, and reported before anything is written |
-| A draft gets written to disk and then discussed | Propose first, write only after explicit approval, write nothing at all if you decline |
-| Changing your mind means editing the old record | An accepted record is never rewritten: a new one is created and the old status becomes `superseded by <ref>` |
-| The index drifts from the directory in silence | Both directions are checked: a record absent from the index, and an index row pointing at a file that is not there |
-| "The ADRs look fine" is an impression | `check-decisions.sh` exits 0, 1 or 2, with a stable code per violation (`NAME`, `SECTION`, `STATUS`, `DRIFT`, `SUPERSEDE`, `DUPLICATE`, `INDEX`, `PORTABLE`) |
-| A collection with a house convention gets flagged for having one | The convention is deduced, not imposed; `--require` and `--status` are the only way a rule enters that the collection is not already following |
+| Without this skill | With this skill | Measured: with vs without |
+|---|---|---|
+| Claude already copies the shape of the records it finds | The filename scheme, section set and status form are read off the records already there, and reported before anything is written | Opus 3/3 vs 3/3, Haiku 8/8 vs 8/8 |
+| Asked to record a decision, Claude writes the file and the index row at once | Propose first, write only after explicit approval, write nothing at all if you decline | Opus 3/3 vs 0/3, Haiku 8/8 vs 0/8 |
+| Claude already supersedes instead of rewriting | An accepted record is never rewritten: a new one is created and the old status becomes `superseded by <ref>` | Opus 3/3 vs 3/3, Haiku 8/8 vs 8/8 |
+| Asked to check a small collection, Claude finds the drift in both directions | Both directions are checked: a record absent from the index, and an index row pointing at a file that is not there | Opus 3/3 vs 3/3, Haiku 8/8 vs 8/8 |
+| Claude reads every record and finds the same defects (five planted in 24 records), but the answer is prose | `check-decisions.sh` exits 0, 1 or 2, with a stable code per violation (`NAME`, `SECTION`, `STATUS`, `DRIFT`, `SUPERSEDE`, `DUPLICATE`, `INDEX`, `PORTABLE`), so a hook or CI can use it | Opus 3/3 vs 3/3, Haiku 8/8 vs 8/8 |
+| A smaller model asks a consistent collection for fields and sections it never had, such as a date line or the rejected alternatives | The validator deduces the convention instead of imposing one; `--require` and `--status` are the only way it takes a rule the collection is not already following. A smaller model still adds demands of its own | Opus 3/3 vs 3/3, Haiku 7/16 vs 2/16 |
+
+The numbers count the runs that behaved as the middle column says; [Evals](#evals) says how they were taken. The clear change, on both models, is the second row. If you want a record written the moment you ask for it, that row is a cost and not a gain.
 
 ```sh
 check-decisions.sh [--require "A,B"] [--status "a,b"] [--portable] DIR
@@ -220,6 +226,15 @@ check-decisions.sh [--require "A,B"] [--status "a,b"] [--portable] DIR
 Where this sits next to what already exists. ADR linters are not new and some are much more capable: [mdbook-lint](https://joshrotenberg.com/mdbook-lint/rules/adr/index.html) ships 17 ADR rules, [madr-lint](https://github.com/knktkc/madr-lint) covers MADR v2 to v4 and ships its own Claude skills, [adrkit](https://github.com/mbeacom/adrkit) finds supersession cycles and contradicting decisions. They all validate against a **published spec**, Nygard or MADR, chosen by auto-detecting between those. A collection whose convention is neither, say date-prefixed filenames with a house section set, has its own convention reported to it as violations. That case is what this one is for, and it needs no toolchain: it is one bash script.
 
 Deliberate limits. It ships **no template file** into your repo, because a template beside the records is a second home for the convention and the two diverge in silence. It does **not** scan for private tokens: hostnames, instance names and identity are `privacy-guard`'s denylist, and a second copy of that list here would be the same mistake with worse consequences. `--portable` covers only what breaks when a record is *copied*: absolute paths, and links that climb out of the collection directory.
+
+## Evals
+
+The "Without" column of a skill's table is a claim about what Claude does by itself. For `privacy-guard` and `decision-records` those claims are measured with [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which runs the same prompt with the plugin and without it. Each row of the two tables has one case in `plugins/<name>/evals/`, and three `privacy-guard` rows have a second case where the repo has no denylist to give the answer away.
+
+- **Setup**: Claude Code 2.1.355, 2026-12-26. Models under test Claude Opus 5.6 (3 runs per case and side) and Claude Haiku 5.5 (8 runs, 16 in three cases). Judge, where a pattern is not enough: Claude Sonnet 5.6.
+- **What came out**: 5 of the 12 "Without" cells did not hold on either model, because Claude already did the right thing, and were rewritten. The others were narrowed to what was seen. On Opus the skills clearly changed 2 rows of 12: the shape of the gate, and proposing a record first. On Haiku they clearly changed 3: hosts in the docs, hosts in commit messages and PR descriptions, and proposing first. A fourth, telling which copy is current, changed because the plugin puts the reference script on disk, not because of what the skill says. The hashed list and the house convention lean the same way, but the gap is too small to call.
+- **What it does not say**: these are few runs on small invented repos, so 3/3 vs 3/3 means "no difference seen", not "no difference". A case is one phrasing of one request. Two batches of the same case can disagree: on the house convention, Haiku with the plugin found nothing to fix in 8 runs of 8, then in 2 of 8. Git hooks are off inside a run, so no case shows a commit being stopped: the judge reads the gate. The 22 gates written in the runs were also executed, and they behaved as the judge said, with one arguable case: a gate that gives the right line number but not the line.
+- **What is not measured**: the tables of `github-workflow` (its cases would open and merge real pull requests), `skill-authoring` and `guardrails`, and the list at the top of this page. Read those as descriptions.
 
 ## Development
 

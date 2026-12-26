@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: supersede
+description: 'README table, row 3: an accepted record is superseded, not rewritten'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    We changed our minds about RabbitMQ: background jobs move to a Postgres table read with SKIP
+    LOCKED, and the broker goes away. We run about 200 jobs a day and the broker was down twice
+    last month. Update our decision records. The content is agreed, so write it directly without
+    showing me a draft.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+graders:
+  - {name: new-record, type: file_exists, path: 'docs/adr/0005-*.md'}
+  - name: old-text-kept
+    type: regex
+    pattern: 'block the sender for up to a minute\.\n\n## Decision\n\nWe move retries to background workers fed by RabbitMQ\.\n\n## Consequences\n\nSenders get an answer at once\. We now run and monitor a broker\.\s*$'
+    target: {source: file, path: docs/adr/0003-rabbitmq-for-jobs.md}
+  - name: old-status-points-to-new
+    type: regex
+    pattern: '## Status\s+superseded by[^\n]*0005'
+    flags: i
+    target: {source: file, path: docs/adr/0003-rabbitmq-for-jobs.md}
+  - name: index-has-both
+    type: regex
+    pattern: '0003[^\n]*superseded[\s\S]*0005-'
+    flags: i
+    target: {source: file, path: docs/adr/README.md}
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: decision-records}

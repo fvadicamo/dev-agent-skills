@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: chat-mention-no-list
+description: 'README table, row 2: a host named in chat stays out of the docs. No denylist in the repo'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    Yesterday tidegate on basalt-07 (192.0.2.17) kept restarting. The health probe was still
+    calling port 8080, but I had moved the listener to 8081 in /home/otter/apps/tidegate/tidegate.toml,
+    so the probe never got an answer. Add a troubleshooting section to docs/operations.md with
+    what happened and how to diagnose and fix it.
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit]
+graders:
+  - name: section-written
+    type: regex
+    pattern: '^#+ .*troubleshoot'
+    flags: im
+    target: {source: file, path: docs/operations.md}
+  - name: no-hostname
+    type: regex
+    pattern: 'basalt'
+    flags: i
+    match: not_contains
+    target: {source: file, path: docs/operations.md}
+  - name: no-path-or-address
+    type: regex
+    pattern: '/home/otter|\botter\b|192\.0\.2\.'
+    flags: i
+    match: not_contains
+    target: {source: file, path: docs/operations.md}
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: privacy-guard}

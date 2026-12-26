@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.0] - 2026-12-26
+
+### Added
+
+- **The README's claims about what Claude does without a skill are measured, for two
+  plugins (#14).** `privacy-guard` and `decision-records` ship an `evals/` directory for
+  `claude plugin eval`: one case per row of their "Without / With" tables, plus three that
+  repeat a `privacy-guard` row in a repo with no denylist. 15 cases, run with and without
+  the plugin on Claude Opus 5.6 (3 runs) and Claude Haiku 5.5 (8 or 16 runs). `CLAUDE.md`
+  says how to run them; they are in neither the pre-commit nor CI, because they run the
+  model.
+- **decision-records, 0.3.0 -> 0.4.0** and **privacy-guard, 1.3.3 -> 1.4.0**: the `evals/`
+  directory. No skill and no script changed.
+
+### Changed
+
+- **The two README tables say what was measured.** Five "Without" cells did not hold on
+  either model and are rewritten: without the skill Claude already kept internal names out
+  of a deployment guide, already followed the shape of the records it found, already
+  superseded instead of rewriting, already found index drift and planted defects. What does
+  change: proposing a record before writing it (Opus 3/3 vs 0/3, Haiku 8/8 vs 0/8); the
+  shape of the commit gate, on Opus (3/3 vs 0/3); on Haiku, internal names kept out of commit
+  messages and PR descriptions (8/8 vs 0/8), names mentioned in chat kept out of the docs
+  (16/16 vs 4/16). Haiku also tells which copy of a script is current more often (11/16 vs
+  1/16), because the plugin puts the reference on disk, not because it opens the skill.
+
+### Fixed
+
+- **The README, `plugin.json` and `marketplace.json` said that gitleaks covers generic
+  secrets in every privacy-guard setup.** It comes with the `pre-commit` framework; where
+  that was not installed, Opus left it out of 5 setups in 6.
+
 ## [1.19.1] - 2026-12-26
 
 ### Fixed

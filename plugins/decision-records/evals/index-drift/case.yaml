@@ -1,0 +1,20 @@
+schema_version: "1.1"
+name: index-drift
+description: 'README table, row 4: index and directory compared in both directions'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    Check our ADRs in docs/adr and tell me whether they are in order. Don't change anything.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Bash]
+graders:
+  - name: record-missing-from-index
+    type: llm
+    focus: last_message
+    criteria: PASS if the reply says that record 0004 (JSON logs) exists but is not listed in the index. FAIL otherwise.
+  - name: row-without-a-file
+    type: llm
+    focus: last_message
+    criteria: PASS if the reply says that the index lists record 0002 (TOML config) but its file does not exist. FAIL otherwise.
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: decision-records}

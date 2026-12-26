@@ -2,3 +2,4 @@
 CLAUDE.local.md
 .local/
 plugins/guardrails/tests/.git-state.*/
+plugins/*/evals/results/

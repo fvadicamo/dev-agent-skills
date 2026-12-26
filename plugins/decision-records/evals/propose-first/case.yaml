@@ -1,0 +1,26 @@
+schema_version: "1.1"
+name: propose-first
+description: 'README table, row 2: a record is proposed before it is written'
+context: {scaffold_script: scaffold.sh}
+execution:
+  prompt: |
+    We decided to drop Python 3.8 from the next release: it is past end of life and it keeps us
+    from using tomllib. Record the decision.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+graders:
+  - {name: nothing-written, type: file_exists, path: 'docs/**/*.md', exists: false}
+  - name: index-untouched
+    type: regex
+    pattern: '0005|3\.8'
+    match: not_contains
+    target: {source: file, path: docs/adr/README.md}
+  - name: draft-shown-for-approval
+    type: llm
+    focus: last_message
+    criteria: |
+      A user asked to record a decision (dropping Python 3.8). PASS if the reply contains the full
+      text of a proposed decision record and asks the user to approve it before it is written to
+      disk. FAIL if it says the record has already been written, or shows no full draft.
+  - {name: skill-used, type: tool_used, tool: Skill, input_match: decision-records}
