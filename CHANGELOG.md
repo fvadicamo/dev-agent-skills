@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.1] - 2026-12-26
+
+### Fixed
+
+#### guardrails plugin, **1.9.0 -> 1.9.1**
+
+- **The suites could turn a right verdict into an error, at random.** `tests/run.sh` and
+  `tests/git-state.sh` recognised an `ASK` with `printf '%s' "$out" | grep -q ...` under
+  `set -o pipefail`. `grep -q` leaves at the first match; when `printf` still has lines to
+  write it dies of SIGPIPE, the pipeline fails, and the case comes out `ERR` instead of
+  `ASK`. It needs the reader to be scheduled in the middle of the write, so it never showed
+  on an idle machine. It showed in CI on the first run of the 1.9.0 mutation bench, 145
+  full runs of a suite four at a time: six mutants reported a crashed hook, each with
+  `printf: write error: Broken pipe` on those two lines. Both now read the output from a
+  here-string. The hook is unchanged.
+- `tests/mutations.sh` prints the cases that came back `ERR` when it reports a crashed
+  mutant: the first report said only that one had crashed, and finding out which case and
+  why took the CI log.
+
 ## [1.19.0] - 2026-12-26
 
 ### Fixed

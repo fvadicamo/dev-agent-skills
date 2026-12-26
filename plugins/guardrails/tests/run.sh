@@ -40,7 +40,9 @@ for data in "${files[@]}"; do
     json=$(jq -nc --arg c "$cmd" --arg w "$CWD" '{tool_input:{command:$c},cwd:$w}')
     out=$(printf '%s' "$json" | GUARD_ALLOWED_EXTRA="$extra" bash "$HOOK" 2>&1); rc=$?
     if   [[ $rc -eq 2 ]]; then got=BLOCK
-    elif printf '%s' "$out" | grep -qE '"permissionDecision":[[:space:]]*"ask"'; then got=ASK
+    # A here-string, not `printf ... | grep -q`: under pipefail, grep leaving at the
+    # first match can make printf die of SIGPIPE, and a right ASK reads as ERR.
+    elif grep -qE '"permissionDecision":[[:space:]]*"ask"' <<<"$out"; then got=ASK
     elif [[ $rc -eq 0 && -z "$out" ]]; then got=SILENT
     else got="ERR(rc=$rc)"; fi
     if [[ "$got" == "$exp" ]]; then

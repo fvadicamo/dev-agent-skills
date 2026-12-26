@@ -46,7 +46,7 @@ mutate() {  # name expected-failing-ids old new
     raw=$(GUARD_HOOK="$tmp/$i.hook" bash "$here/git-state.sh")
     got=$(printf '%s\n' "$raw" | sed -n 's/^FAIL \([^ ]*\).*/\1/p' | sort | tr '\n' ' ')
     exp=$(printf '%s\n' $exp | sort | tr '\n' ' ')
-    if [[ "$raw" == *"got=ERR"* ]]; then printf 'BAD  %-14s the mutant crashed (got=ERR): a broken hook is not a kill\n' "$name"
+    if [[ "$raw" == *"got=ERR"* ]]; then printf 'BAD  %-14s the mutant crashed (got=ERR): a broken hook is not a kill\n%s\n' "$name" "$(grep 'got=ERR' <<<"$raw" | head -3)"
     elif [[ "$got" == "$exp" ]]; then printf 'ok   %-14s kills: %s\n' "$name" "$got"
     else printf 'BAD  %-14s expected: %s got: %s\n' "$name" "$exp" "$got"; fi
   } > "$tmp/$i.res" 2>&1 &
@@ -62,7 +62,7 @@ mutate_cases() {  # name expected-failing-commands old new
     raw=$(GUARD_HOOK="$tmp/$i.hook" bash "$here/run.sh" "$here"/cases/*.txt)
     got=$(printf '%s\n' "$raw" | sed -n 's/^    exp=[A-Z]* got=[^|]*| //p' | LC_ALL=C sort)
     exp=$(printf '%s\n' "$exp" | sed '/^$/d' | LC_ALL=C sort)
-    if [[ "$raw" == *"got=ERR"* ]]; then printf 'BAD  %-14s the mutant crashed (got=ERR): a broken hook is not a kill\n' "$name"
+    if [[ "$raw" == *"got=ERR"* ]]; then printf 'BAD  %-14s the mutant crashed (got=ERR): a broken hook is not a kill\n%s\n' "$name" "$(grep 'got=ERR' <<<"$raw" | head -3)"
     elif [[ "$got" == "$exp" ]]; then printf 'ok   %-14s kills %s case(s)\n' "$name" "$(printf '%s\n' "$got" | sed '/^$/d' | wc -l | tr -d ' ')"
     else printf 'BAD  %-14s expected:\n%s\n     got:\n%s\n' "$name" "$exp" "$got"; fi
   } > "$tmp/$i.res" 2>&1 &
