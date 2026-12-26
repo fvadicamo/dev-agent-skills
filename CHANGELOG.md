@@ -20,11 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at every run instead of stated once. Each is its own step and a red one does not stop the
   next.
 - `plugins/guardrails/tests/mutations.sh` and `plugins/decision-records/tests/claims.sh` run
-  too, on Linux.
-  They stay out of the pre-commit because they are slow; in CI nobody waits at a prompt, and
-  a bench that depends on someone remembering it is the kind that goes stale.
-- An exit 2 (the suite could not run) is red in CI, while the pre-commit lets it through for the plugin
-  suites: a suite that could not run has checked nothing.
+  too, on Linux. They stay out of the pre-commit because they are slow; in CI nobody waits
+  at a prompt, and a bench that depends on someone remembering it is the kind that goes stale.
+- An exit 2 (the suite could not run) is red in CI, while the pre-commit lets it through
+  for the plugin suites: a suite that could not run has checked nothing.
 - `pull_request` carries no branch filter, so a PR stacked on another branch runs as well.
 - The denylist check is deliberately **not** in CI. The list is not versioned, so the check
   would exit 0 having read nothing, and a green tick would read as "no leak".
