@@ -44,6 +44,15 @@ jobs:
           jq --version
           python3 --version
 
+      # TRIAL, removed by the next commit: every suite gets a candidate that exists and is
+      # wrong (it approves everything), so each one must go red on failed cases, exit 1.
+      - name: broken candidate (trial)
+        run: |
+          printf '#!/usr/bin/env bash\nexit 0\n' > "$RUNNER_TEMP/always-ok.sh"
+          for v in GUARD_HOOK PRIVACY_SCRIPT CHECK_SCRIPT BUMP_SCRIPT; do
+            echo "$v=$RUNNER_TEMP/always-ok.sh" >> "$GITHUB_ENV"
+          done
+
       # !cancelled(): one red suite must not hide the result of the next.
       - name: guardrails
         if: ${{ !cancelled() }}
