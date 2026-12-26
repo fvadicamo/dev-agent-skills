@@ -69,10 +69,13 @@ jobs:
   # Too slow for every commit, which is why the pre-commit leaves them out; here nobody
   # waits at a prompt. Linux only: they measure the cases and the documentation, not the
   # platform, and the suites above already cover macOS.
+  # The limit is generous on purpose: mutations.sh prints its verdicts only after the last
+  # mutant, so a run cut by the timeout says nothing at all, and the guardrails bench went
+  # from 34 mutants to over a hundred, each one a full run of a suite.
   benches:
     name: bench (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
