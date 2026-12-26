@@ -173,12 +173,14 @@ The pre-commit only fires for whoever set `core.hooksPath`. For everyone else th
 `.github/workflows/tests.yml`: on every PR, whatever its base branch, and on every push
 to `main`, it runs the four suites on Linux and macOS, plus `mutations.sh` and
 `decision-records/tests/claims.sh` on Linux. Adding the next plugin's suite is one step
-there too. Two things it does **not** cover, so a green run says nothing about them:
+there too. Three things it does **not** cover, so a green run says nothing about them:
 
 - **the privacy denylist**: the list is gitignored, so CI has nothing to compare against,
   and the check is left out rather than shown green;
 - **the version bump of the change itself**: CI runs the bench of
-  `check-version-bump.sh`, not the check, which reads the staged index.
+  `check-version-bump.sh`, not the check, which reads the staged index;
+- **the `decision-records` suite on macOS**, until #28: one case fails there, so the step
+  only raises a warning.
 
 An exit 2 (the suite could not run) passes the pre-commit for the plugin suites and is
 red in CI.

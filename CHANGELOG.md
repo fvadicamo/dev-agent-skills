@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at a prompt, and a bench that depends on someone remembering it is the kind that goes stale.
 - An exit 2 (the suite could not run) is red in CI, while the pre-commit lets it through
   for the plugin suites: a suite that could not run has checked nothing.
+- On its first run it found that the `decision-records` suite does not pass on macOS: 1 case
+  of 118 needs `README.md` and `readme.md` side by side, and there they are the same file
+  (#28). That step only warns on macOS until the case is fixed; the other three suites block.
 - `pull_request` carries no branch filter, so a PR stacked on another branch runs as well.
 - The denylist check is deliberately **not** in CI. The list is not versioned, so the check
   would exit 0 having read nothing, and a green tick would read as "no leak".
